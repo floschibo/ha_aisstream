@@ -1,7 +1,7 @@
 {
   "domain": "ha_aisstream",
   "name": "AISStream",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "documentation": "https://github.com/floschibo/ha_aisstream",
   "requirements": ["websockets>=13.0"],
   "codeowners": ["@floschibo"],

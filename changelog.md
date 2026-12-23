@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+- Datenquelle wählbar: Open Waters oder aisstream.io. aisstream.io stellt den Dienst am 31.12.2026 ein.
+- Bestehende Einrichtungen bleiben bei aisstream.io, bis in den Optionen Quelle und API-Key geändert werden
+- Wartezeit zwischen Verbindungsversuchen steigt jetzt bis auf 5 Minuten
+
 ## 2.2.1
 - Veralteten Import von `TrackerEntity` ersetzt (entfällt in Home Assistant 2027.6)
 - `via_device` durch `via_device_id` ersetzt (entfällt in Home Assistant 2027.8)

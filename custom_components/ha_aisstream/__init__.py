@@ -31,8 +31,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator.hub_device_id = hub_device.id
 
-    await coordinator.async_start()
+    # Erst die Plattformen, damit keine Position vor dem ersten Listener eintrifft
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await coordinator.async_start()
 
     return True
 
@@ -40,12 +41,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload AISStream config entry."""
 
-    data = hass.data[DOMAIN].pop(entry.entry_id, None)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
 
-    if data and "coordinator" in data:
-        await data["coordinator"].async_stop()
-
-    await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    data = hass.data[DOMAIN].pop(entry.entry_id)
+    await data["coordinator"].async_stop()
 
     return True
 

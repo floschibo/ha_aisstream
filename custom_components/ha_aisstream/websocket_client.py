@@ -1,112 +1,79 @@
-import threading
 import asyncio
 import json
 import logging
-import ssl
-import websockets
+
+from websockets.asyncio.client import connect
+
+from homeassistant.util.ssl import client_context
 
 _LOGGER = logging.getLogger(__name__)
 
+URL = "wss://stream.aisstream.io/v0/stream"
+MIN_BACKOFF = 1
+MAX_BACKOFF = 30
+
 
 class AISStreamWebSocketClient:
-    def __init__(self, coordinator, subscription_builder, debug=False):
+    def __init__(self, coordinator, subscription_builder):
         self.coordinator = coordinator
         self._build_subscription = subscription_builder
-        self._debug = debug
+        self._task = None
 
-        self._thread = None
-        self._stop_event = threading.Event()
-        self._running = False
-
-        self._queue = asyncio.Queue()
-
-    async def start(self):
-        self._running = True
-        self._stop_event.clear()
-
-        self._thread = threading.Thread(target=self._thread_main, daemon=True)
-        self._thread.start()
-
-        asyncio.create_task(self._queue_consumer())
+    def start(self):
+        self._task = self.coordinator.entry.async_create_background_task(
+            self.coordinator.hass, self._run(), "ha_aisstream websocket"
+        )
 
     async def stop(self):
-        self._running = False
-        self._stop_event.set()
-        if self._thread:
-            self._thread.join(timeout=5)
+        if self._task is None:
+            return
+        self._task.cancel()
+        await asyncio.gather(self._task, return_exceptions=True)
+        self._task = None
+        self.coordinator.connected = False
 
-    def _thread_main(self):
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        loop.run_until_complete(self._run_ws_loop())
-        loop.close()
+    async def _run(self):
+        backoff = MIN_BACKOFF
 
-    async def _run_ws_loop(self):
-        url = "wss://stream.aisstream.io/v0/stream"
-        backoff = 1
-
-        while not self._stop_event.is_set():
+        while True:
             try:
-                ssl_context = ssl.create_default_context()
-
                 _LOGGER.info("AISStream: Connecting WebSocket...")
 
-                async with websockets.connect(url, ssl=ssl_context) as ws:
-                    _LOGGER.info("AISStream: Connected")
-                    self._put({"type": "connected"})
+                async with connect(URL, ssl=client_context()) as ws:
+                    await ws.send(json.dumps(self._build_subscription()))
+                    self.coordinator.connected = True
+                    _LOGGER.info("AISStream: Connected, subscription sent")
 
-                    sub = self._build_subscription()
-                    await ws.send(json.dumps(sub))
-                    _LOGGER.info("AISStream: Subscription sent")
+                    async for raw in ws:
+                        if self._handle_raw(raw):
+                            # Erst echte Daten belegen eine funktionierende Verbindung
+                            backoff = MIN_BACKOFF
 
-                    backoff = 1
-
-                    async for msg in ws:
-                        if self._stop_event.is_set():
-                            break
-                        self._put({"type": "message", "data": msg})
-
+                # Auch ein regulär geschlossener Stream ist ein Verbindungsabbruch
+                _LOGGER.warning(
+                    "AISStream: Server closed the connection, retry in %s s", backoff
+                )
             except Exception as e:
-                _LOGGER.error("AISStream WebSocket error: %s", e)
-                self._put({"type": "disconnected"})
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, 30)
+                _LOGGER.error(
+                    "AISStream WebSocket error: %s, retry in %s s", e, backoff
+                )
 
-        _LOGGER.info("AISStream: Thread loop stopped")
+            self.coordinator.connected = False
+            self.coordinator.error_count += 1
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, MAX_BACKOFF)
 
-    def _put(self, item):
+    def _handle_raw(self, raw):
+        """Nachricht verarbeiten. True, wenn sie AIS-Daten enthielt."""
         try:
-            loop = asyncio.get_event_loop()
-            loop.call_soon_threadsafe(self._queue.put_nowait, item)
-        except RuntimeError:
-            pass
+            data = json.loads(raw)
+        except ValueError:
+            _LOGGER.debug("AISStream: Ignoring invalid message")
+            return False
 
-    async def _queue_consumer(self):
-        while self._running:
-            item = await self._queue.get()
+        if "error" in data:
+            _LOGGER.error("AISStream: Server reported an error: %s", data["error"])
+            return False
 
-            if item["type"] == "connected":
-                self.coordinator.connected = True
-
-            elif item["type"] == "disconnected":
-                self.coordinator.connected = False
-                self.coordinator.error_count += 1
-
-            elif item["type"] == "message":
-                raw = item["data"]
-
-                try:
-                    if isinstance(raw, (bytes, bytearray, memoryview)):
-                        text = raw.decode("utf-8")
-                    else:
-                        text = raw
-                except Exception:
-                    continue
-
-                try:
-                    data = json.loads(text)
-                except Exception:
-                    continue
-
-                self.coordinator.handle_message(data)
-
+        self.coordinator.handle_message(data)
+        return True

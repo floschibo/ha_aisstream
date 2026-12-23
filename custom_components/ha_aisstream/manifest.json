@@ -3,7 +3,7 @@
   "name": "AISStream",
   "version": "2.2.1",
   "documentation": "https://github.com/floschibo/ha_aisstream",
-  "requirements": ["websockets>=10.4"],
+  "requirements": ["websockets>=13.0"],
   "codeowners": ["@floschibo"],
   "config_flow": true,
   "iot_class": "cloud_push",

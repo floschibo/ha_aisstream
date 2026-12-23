@@ -38,8 +38,8 @@ class AISStreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return AISStreamOptionsFlowHandler(config_entry)
 
 
-class AISStreamOptionsFlowHandler(config_entries.OptionsFlow):
-    """Options flow."""
+class AISStreamOptionsFlowHandler(config_entries.OptionsFlowWithReload):
+    """Options flow, lädt die Integration bei Änderungen neu."""
 
     def __init__(self, config_entry):
         self.entry = config_entry
@@ -50,15 +50,14 @@ class AISStreamOptionsFlowHandler(config_entries.OptionsFlow):
             return self.async_create_entry(title="", data=user_input)
 
         # Werte aus data + options zusammenführen
-        data = self.entry.data
-        options = self.entry.options
+        current = {**self.entry.data, **self.entry.options}
 
         schema = vol.Schema(
             {
-                vol.Optional(CONF_API_KEY, default=data.get(CONF_API_KEY)): str,
-                vol.Optional(CONF_BOUNDING_BOX, default=data.get(CONF_BOUNDING_BOX)): str,
-                vol.Optional(CONF_MMSI_LIST, default=data.get(CONF_MMSI_LIST)): str,
-                vol.Optional(CONF_DEBUG, default=options.get(CONF_DEBUG, False)): bool,
+                vol.Optional(CONF_API_KEY, default=current.get(CONF_API_KEY)): str,
+                vol.Optional(CONF_BOUNDING_BOX, default=current.get(CONF_BOUNDING_BOX)): str,
+                vol.Optional(CONF_MMSI_LIST, default=current.get(CONF_MMSI_LIST)): str,
+                vol.Optional(CONF_DEBUG, default=current.get(CONF_DEBUG, False)): bool,
             }
         )
 

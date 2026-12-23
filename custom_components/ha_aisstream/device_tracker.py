@@ -46,7 +46,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if mmsi in entities:
             entities[mmsi].update_from_message(ship)
 
-    hass.bus.async_listen(EVENT_SHIP_UPDATE, handle_update)
+    entry.async_on_unload(hass.bus.async_listen(EVENT_SHIP_UPDATE, handle_update))
 
 
 class AISStreamShipTracker(TrackerEntity):

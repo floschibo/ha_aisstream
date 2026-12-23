@@ -13,15 +13,19 @@ from .websocket_client import AISStreamWebSocketClient
 
 _LOGGER = logging.getLogger(__name__)
 
+HEADING_NOT_AVAILABLE = 511
+
 
 class AISStreamCoordinator:
     def __init__(self, hass, entry):
         self.hass = hass
         self.entry = entry
 
-        self.api_key = entry.data.get(CONF_API_KEY)
-        self.bounding_box_raw = entry.data.get(CONF_BOUNDING_BOX)
-        self.mmsi_raw = entry.data.get(CONF_MMSI_LIST)
+        # Werte aus dem Optionen-Dialog haben Vorrang vor der Ersteinrichtung
+        config = {**entry.data, **entry.options}
+        self.api_key = config.get(CONF_API_KEY)
+        self.bounding_box_raw = config.get(CONF_BOUNDING_BOX)
+        self.mmsi_raw = config.get(CONF_MMSI_LIST)
 
         self.mmsi_filter = parse_mmsi(self.mmsi_raw or "")
         self.mmsi_names = parse_mmsi_with_names(self.mmsi_raw or "")
@@ -45,7 +49,6 @@ class AISStreamCoordinator:
         self.ws = AISStreamWebSocketClient(
             self,
             self.build_subscription,
-            debug=self.debug,
         )
 
     def get_bounding_box(self):
@@ -70,7 +73,7 @@ class AISStreamCoordinator:
         }
 
     async def async_start(self):
-        await self.ws.start()
+        self.ws.start()
 
     async def async_stop(self):
         await self.ws.stop()
@@ -87,6 +90,7 @@ class AISStreamCoordinator:
             lat = meta.get("latitude")
             lon = meta.get("longitude")
             ts = meta.get("time_utc")
+            heading = pr.get("TrueHeading")
 
             self.ships_received[mmsi] = {
                 "lat": lat,
@@ -94,7 +98,8 @@ class AISStreamCoordinator:
                 "timestamp": ts,
                 "sog": pr.get("Sog"),
                 "cog": pr.get("Cog"),
-                "heading": pr.get("TrueHeading"),
+                # AIS sendet 511, wenn kein Heading verfügbar ist
+                "heading": None if heading == HEADING_NOT_AVAILABLE else heading,
                 "nav_status": pr.get("NavigationalStatus"),
             }
 

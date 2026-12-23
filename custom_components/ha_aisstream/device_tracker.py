@@ -1,61 +1,94 @@
 from homeassistant.components.device_tracker.config_entry import TrackerEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 
-from .const import DOMAIN, SHIP_NAMES
-
-
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
-    coordinator = hass.data[DOMAIN]["coordinator"]
-
-    entities = []
-    for mmsi in coordinator.mmsi_list:
-        entities.append(AISDeviceTracker(hass, coordinator, mmsi))
-
-    coordinator.entities.extend(entities)
-    async_add_entities(entities)
+from .const import DOMAIN, EVENT_SHIP_UPDATE
+from .sensor_ship import AISStreamShipSensor, SENSOR_TYPES
 
 
-class AISDeviceTracker(TrackerEntity):
-    def __init__(self, hass, coordinator, mmsi):
-        self.hass = hass
+async def async_setup_entry(hass, entry, async_add_entities):
+    data = hass.data[DOMAIN][entry.entry_id]
+    coordinator = data["coordinator"]
+
+    device_registry = dr.async_get(hass)
+
+    entities = {}
+    all_entities = []
+
+    # Für jedes MMSI ein eigenes Schiffsgerät anlegen
+    for mmsi in coordinator.mmsi_filter:
+        slug = coordinator.mmsi_slugs[mmsi]
+
+        device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, slug)},
+            manufacturer="AISStream",
+            name=coordinator.mmsi_names.get(mmsi, mmsi),
+            model="Ship",
+            via_device=(DOMAIN, "aisstream_hub"),
+        )
+
+        tracker = AISStreamShipTracker(coordinator, mmsi)
+        entities[mmsi] = tracker
+        all_entities.append(tracker)
+
+        # Sensors für jedes Schiff
+        for sensor_key in SENSOR_TYPES:
+            all_entities.append(AISStreamShipSensor(coordinator, mmsi, sensor_key))
+
+    async_add_entities(all_entities)
+
+    @callback
+    def handle_update(event):
+        mmsi = event.data["mmsi"]
+        ship = event.data["data"]
+
+        if mmsi in entities:
+            entities[mmsi].update_from_message(ship)
+
+    hass.bus.async_listen(EVENT_SHIP_UPDATE, handle_update)
+
+
+class AISStreamShipTracker(TrackerEntity):
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, mmsi):
         self.coordinator = coordinator
         self.mmsi = mmsi
-        name = SHIP_NAMES.get(mmsi, str(mmsi))
-        self._attr_unique_id = f"aisstream_{mmsi}"
-        self._attr_name = f"Kanalfähre {name}"
+        self.slug = coordinator.mmsi_slugs[mmsi]
 
-    @property
-    def device_info(self):
-        name = SHIP_NAMES.get(self.mmsi, str(self.mmsi))
-        return {
-            "identifiers": {("ha_aisstream", str(self.mmsi))},
-            "name": f"Schiff {name}",
-            "manufacturer": "AISStream",
-            "model": "AIS Vessel",
-        }
+        # Eindeutige ID
+        self._attr_unique_id = f"aisstream_ship_{self.slug}"
+
+        # Anzeigename
+        self._attr_name = coordinator.mmsi_names.get(mmsi, mmsi)
+
+        # WICHTIG: Entity-ID festlegen → verhindert doppelte Slugs
+        self.entity_id = f"device_tracker.{self.slug}"
+
+        self._lat = None
+        self._lon = None
 
     @property
     def latitude(self):
-        return self.coordinator.data.get(self.mmsi, {}).get("latitude")
+        return self._lat
 
     @property
     def longitude(self):
-        return self.coordinator.data.get(self.mmsi, {}).get("longitude")
+        return self._lon
 
     @property
-    def source_type(self):
-        return "gps"
-
-    @property
-    def extra_state_attributes(self):
-        d = self.coordinator.data.get(self.mmsi, {}) or {}
+    def device_info(self):
         return {
-            "mmsi": self.mmsi,
-            "timestamp": d.get("timestamp"),
-            "sog": d.get("sog"),
-            "cog": d.get("cog"),
-            "heading": d.get("heading"),
-            "nav_status": d.get("nav_status"),
+            "identifiers": {(DOMAIN, self.slug)},
+            "manufacturer": "AISStream",
+            "name": self._attr_name,
+            "model": "Ship",
+            "via_device": (DOMAIN, "aisstream_hub"),
         }
+
+    def update_from_message(self, ship):
+        self._lat = ship.get("lat")
+        self._lon = ship.get("lon")
+        self.async_write_ha_state()
+

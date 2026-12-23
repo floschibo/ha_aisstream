@@ -1,45 +1,66 @@
-from __future__ import annotations
-
-import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.core import callback
+import voluptuous as vol
 
-from .const import DOMAIN, CONF_API_KEY, CONF_MMSI, CONF_BOUNDING_BOX
+from .const import (
+    DOMAIN,
+    CONF_API_KEY,
+    CONF_BOUNDING_BOX,
+    CONF_MMSI_LIST,
+    CONF_DEBUG,
+)
 
 
 class AISStreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """Initial setup flow."""
+
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(title="AISStream", data=user_input)
+            # Alles in data speichern
+            return self.async_create_entry(
+                title="AISStream",
+                data=user_input,
+            )
 
-        schema = vol.Schema({
-            vol.Required(CONF_API_KEY): str,
-            vol.Required(CONF_MMSI): str,
-            vol.Optional(CONF_BOUNDING_BOX, default="[[[-90,-180],[90,180]]]"): str
-        })
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_API_KEY): str,
+                vol.Required(CONF_BOUNDING_BOX): str,
+                vol.Required(CONF_MMSI_LIST): str,
+            }
+        )
 
         return self.async_show_form(step_id="user", data_schema=schema)
 
     @staticmethod
-    @callback
     def async_get_options_flow(config_entry):
-        return AISStreamOptionsFlow(config_entry)
+        return AISStreamOptionsFlowHandler(config_entry)
 
 
-class AISStreamOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self, entry):
-        self.entry = entry
+class AISStreamOptionsFlowHandler(config_entries.OptionsFlow):
+    """Options flow."""
+
+    def __init__(self, config_entry):
+        self.entry = config_entry
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
+            # Speichere Optionen
             return self.async_create_entry(title="", data=user_input)
 
-        schema = vol.Schema({
-            vol.Required(CONF_API_KEY, default=self.entry.data[CONF_API_KEY]): str,
-            vol.Required(CONF_MMSI, default=self.entry.data[CONF_MMSI]): str,
-            vol.Required(CONF_BOUNDING_BOX, default=self.entry.data[CONF_BOUNDING_BOX]): str,
-        })
+        # Werte aus data + options zusammenführen
+        data = self.entry.data
+        options = self.entry.options
+
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_API_KEY, default=data.get(CONF_API_KEY)): str,
+                vol.Optional(CONF_BOUNDING_BOX, default=data.get(CONF_BOUNDING_BOX)): str,
+                vol.Optional(CONF_MMSI_LIST, default=data.get(CONF_MMSI_LIST)): str,
+                vol.Optional(CONF_DEBUG, default=options.get(CONF_DEBUG, False)): bool,
+            }
+        )
 
         return self.async_show_form(step_id="init", data_schema=schema)
+

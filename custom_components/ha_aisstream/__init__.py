@@ -1,30 +1,50 @@
-from homeassistant.config_entries import ConfigEntry
+import logging
 from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
 from .coordinator import AISStreamCoordinator
 
-PLATFORMS = ["device_tracker"]
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS = [Platform.SENSOR, Platform.DEVICE_TRACKER]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
-    coordinator = AISStreamCoordinator(hass, entry.data)
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up AISStream from a config entry."""
+
+    coordinator = AISStreamCoordinator(hass, entry)
+
     hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN]["coordinator"] = coordinator
+    hass.data[DOMAIN][entry.entry_id] = {"coordinator": coordinator}
 
-    hass.loop.create_task(coordinator.start())
-
-    async def handle_export_heatmap(call):
-        mmsi = int(call.data["mmsi"])
-        hours = int(call.data.get("hours", 24))
-        data = await coordinator.async_export_heatmap(mmsi, hours)
-        hass.logger.info("Heatmap export for %s (%sh): %s", mmsi, hours, data)
-
-    hass.services.async_register(
-        DOMAIN,
-        "export_heatmap",
-        handle_export_heatmap,
+    # EINZIGES, STABILES Gerät registrieren
+    device_registry = dr.async_get(hass)
+    device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, "aisstream_hub")},  # <- WICHTIG: bleibt immer gleich
+        manufacturer="AISStream",
+        name="AISStream Hub",
+        model="AISStream WebSocket Client",
     )
 
+    await coordinator.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
     return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload AISStream config entry."""
+
+    data = hass.data[DOMAIN].pop(entry.entry_id, None)
+
+    if data and "coordinator" in data:
+        await data["coordinator"].async_stop()
+
+    await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+    return True
+

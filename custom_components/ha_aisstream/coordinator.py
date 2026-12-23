@@ -1,88 +1,105 @@
-import asyncio
-import json
 import logging
-from datetime import datetime
 
-import websockets
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_API_KEY
 
 from .const import (
-    DOMAIN,
-    CONF_API_KEY,
-    CONF_MMSI,
     CONF_BOUNDING_BOX,
+    CONF_MMSI_LIST,
+    CONF_DEBUG,
+    EVENT_SHIP_UPDATE,
 )
+from .utils import parse_mmsi, parse_mmsi_with_names, slugify
+from .websocket_client import AISStreamWebSocketClient
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class AISStreamCoordinator:
-    def __init__(self, hass: HomeAssistant, config):
+    def __init__(self, hass, entry):
         self.hass = hass
-        self.api_key = config[CONF_API_KEY]
-        self.mmsi_list = [int(x.strip()) for x in config[CONF_MMSI].split(",")]
-        self.bounding_box = json.loads(config[CONF_BOUNDING_BOX])
-        self.data = {}
-        self.entities = []
-        self.heatmap = {}
+        self.entry = entry
 
-    async def start(self):
-        delay = 5
+        self.api_key = entry.data.get(CONF_API_KEY)
+        self.bounding_box_raw = entry.data.get(CONF_BOUNDING_BOX)
+        self.mmsi_raw = entry.data.get(CONF_MMSI_LIST)
 
-        while True:
-            try:
-                async with websockets.connect("wss://stream.aisstream.io/v0/stream") as ws:
-                    subscribe = {
-                        "APIKey": self.api_key,
-                        "BoundingBoxes": self.bounding_box,
-                        "FiltersShipMMSI": [str(m) for m in self.mmsi_list],
-                        "FilterMessageTypes": ["PositionReport"]
-                    }
+        self.mmsi_filter = parse_mmsi(self.mmsi_raw or "")
+        self.mmsi_names = parse_mmsi_with_names(self.mmsi_raw or "")
 
-                    await ws.send(json.dumps(subscribe))
-                    _LOGGER.info("AISStream subscribed")
-                    delay = 5
+        # Slugs erzeugen
+        self.mmsi_slugs = {
+            mmsi: slugify(name)
+            for mmsi, name in self.mmsi_names.items()
+        }
 
-                    async for msg in ws:
-                        try:
-                            message = json.loads(msg)
-                            ais = message["Message"]["PositionReport"]
-                            mmsi = ais["UserID"]
+        self.connected = False
+        self.error_count = 0
+        self.ships_received = {}
 
-                            self.data[mmsi] = {
-                                "latitude": ais.get("Latitude"),
-                                "longitude": ais.get("Longitude"),
-                                "timestamp": datetime.now().isoformat(),
-                                "sog": ais.get("Sog"),
-                                "cog": ais.get("Cog"),
-                                "heading": ais.get("Heading"),
-                                "nav_status": ais.get("NavStatus"),
-                            }
+        # Debug kommt NUR aus entry.options
+        self.debug = entry.options.get(CONF_DEBUG, False)
 
-                            if mmsi not in self.heatmap:
-                                self.heatmap[mmsi] = []
+        self.ws = AISStreamWebSocketClient(
+            self,
+            self.build_subscription,
+            debug=self.debug,
+        )
 
-                            self.heatmap[mmsi].append({
-                                "lat": self.data[mmsi]["latitude"],
-                                "lon": self.data[mmsi]["longitude"],
-                                "sog": self.data[mmsi]["sog"],
-                                "timestamp": self.data[mmsi]["timestamp"],
-                            })
+    def get_bounding_box(self):
+        if not self.bounding_box_raw:
+            return None
+        try:
+            parts = [float(x.strip()) for x in self.bounding_box_raw.split(",")]
+            if len(parts) != 4:
+                return None
+            min_lon, min_lat, max_lon, max_lat = parts
+            return [[min_lat, min_lon], [max_lat, max_lon]]
+        except Exception:
+            return None
 
-                            for entity in self.entities:
-                                entity.async_write_ha_state()
+    def build_subscription(self):
+        bbox = self.get_bounding_box()
+        return {
+            "APIKey": self.api_key,
+            "BoundingBoxes": [bbox] if bbox else [],
+            "FiltersShipMMSI": list(self.mmsi_filter),
+            "FilterMessageTypes": ["PositionReport"],
+        }
 
-                        except Exception as e:
-                            _LOGGER.warning("Fehler beim Lesen: %s", e)
+    async def async_start(self):
+        await self.ws.start()
 
-            except Exception as e:
-                _LOGGER.warning("WebSocket Fehler: %s – Reconnect in %ss", e, delay)
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, 300)
+    async def async_stop(self):
+        await self.ws.stop()
 
-    async def async_export_heatmap(self, mmsi: int, hours: int):
-        cutoff = datetime.now().timestamp() - hours * 3600
-        return [
-            p for p in self.heatmap.get(mmsi, [])
-            if datetime.fromisoformat(p["timestamp"]).timestamp() >= cutoff
-        ]
+    def handle_message(self, data):
+        try:
+            meta = data.get("MetaData", {})
+            pr = data.get("Message", {}).get("PositionReport", {})
+
+            mmsi = str(meta.get("MMSI"))
+            if not mmsi or not mmsi.isdigit():
+                return
+
+            lat = meta.get("latitude")
+            lon = meta.get("longitude")
+            ts = meta.get("time_utc")
+
+            self.ships_received[mmsi] = {
+                "lat": lat,
+                "lon": lon,
+                "timestamp": ts,
+                "sog": pr.get("Sog"),
+                "cog": pr.get("Cog"),
+                "heading": pr.get("TrueHeading"),
+                "nav_status": pr.get("NavigationalStatus"),
+            }
+
+            self.hass.bus.async_fire(
+                EVENT_SHIP_UPDATE,
+                {"mmsi": mmsi, "data": self.ships_received[mmsi]},
+            )
+
+        except Exception as e:
+            _LOGGER.error("AISStream handle_message error: %s", e)
+

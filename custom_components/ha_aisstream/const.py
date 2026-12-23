@@ -1,13 +1,9 @@
 DOMAIN = "ha_aisstream"
 
 CONF_API_KEY = "api_key"
-CONF_MMSI = "mmsi_list"
 CONF_BOUNDING_BOX = "bounding_box"
+CONF_MMSI_LIST = "mmsi_list"
+CONF_DEBUG = "debug"
 
-DEFAULT_BOUNDING_BOX = [[[-90, -180], [90, 180]]]
+EVENT_SHIP_UPDATE = f"{DOMAIN}_ship_update"
 
-SHIP_NAMES = {
-    211445240: "Danzig",
-    211445200: "Oppeln",
-    211445180: "Stettin",
-}

@@ -1,12 +1,14 @@
 import logging
 
 from homeassistant.const import CONF_API_KEY
+from homeassistant.helpers.storage import Store
 
 from .const import (
     CONF_BOUNDING_BOX,
     CONF_MMSI_LIST,
     CONF_DEBUG,
     CONF_SOURCE,
+    DOMAIN,
     EVENT_SHIP_UPDATE,
     SOURCE_AISSTREAM,
     SOURCE_URLS,
@@ -16,7 +18,22 @@ from .websocket_client import AISStreamWebSocketClient
 
 _LOGGER = logging.getLogger(__name__)
 
+# AIS-Werte für "nicht verfügbar"
+SOG_NOT_AVAILABLE = 102.3
+COG_NOT_AVAILABLE = 360
 HEADING_NOT_AVAILABLE = 511
+
+STORAGE_VERSION = 1
+SAVE_DELAY = 60
+
+
+def ship_store(hass, entry):
+    """Speicher für die letzten bekannten Schiffsdaten."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+
+
+def _value(value, not_available):
+    return None if value == not_available else value
 
 
 class AISStreamCoordinator:
@@ -47,6 +64,7 @@ class AISStreamCoordinator:
         self.connected = False
         self.error_count = 0
         self.ships_received = {}
+        self._store = ship_store(hass, entry)
 
         # Debug kommt NUR aus entry.options
         self.debug = entry.options.get(CONF_DEBUG, False)
@@ -77,11 +95,19 @@ class AISStreamCoordinator:
             "FilterMessageTypes": ["PositionReport"],
         }
 
+    async def async_load(self):
+        """Letzte bekannte Schiffsdaten von vor dem Neustart laden."""
+        stored = await self._store.async_load() or {}
+        self.ships_received = {
+            mmsi: ship for mmsi, ship in stored.items() if mmsi in self.mmsi_filter
+        }
+
     async def async_start(self):
         self.ws.start()
 
     async def async_stop(self):
         await self.ws.stop()
+        await self._store.async_save(self.ships_received)
 
     def handle_message(self, data):
         try:
@@ -95,18 +121,18 @@ class AISStreamCoordinator:
             lat = meta.get("latitude")
             lon = meta.get("longitude")
             ts = meta.get("time_utc")
-            heading = pr.get("TrueHeading")
 
             self.ships_received[mmsi] = {
                 "lat": lat,
                 "lon": lon,
                 "timestamp": ts,
-                "sog": pr.get("Sog"),
-                "cog": pr.get("Cog"),
-                # AIS sendet 511, wenn kein Heading verfügbar ist
-                "heading": None if heading == HEADING_NOT_AVAILABLE else heading,
+                "sog": _value(pr.get("Sog"), SOG_NOT_AVAILABLE),
+                "cog": _value(pr.get("Cog"), COG_NOT_AVAILABLE),
+                "heading": _value(pr.get("TrueHeading"), HEADING_NOT_AVAILABLE),
                 "nav_status": pr.get("NavigationalStatus"),
             }
+
+            self._store.async_delay_save(lambda: self.ships_received, SAVE_DELAY)
 
             self.hass.bus.async_fire(
                 EVENT_SHIP_UPDATE,

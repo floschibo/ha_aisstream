@@ -1,4 +1,6 @@
-from homeassistant.components.sensor import SensorEntity
+from datetime import UTC, datetime
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfSpeed, DEGREE
 from .const import DOMAIN
 
@@ -28,8 +30,17 @@ SENSOR_TYPES = {
         "name": "Last AIS Timestamp",
         "unit": None,
         "icon": "mdi:clock-outline",
+        "device_class": SensorDeviceClass.TIMESTAMP,
     },
 }
+
+
+def parse_time_utc(value):
+    """Zeitangabe wie "2026-12-23 09:27:06.12 +0000 UTC" umwandeln."""
+    try:
+        return datetime.strptime(value[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return None
 
 
 class AISStreamShipSensor(SensorEntity):
@@ -44,8 +55,9 @@ class AISStreamShipSensor(SensorEntity):
         info = SENSOR_TYPES[sensor_key]
 
         self._attr_unique_id = f"aisstream_{self.slug}_{sensor_key}"
-        self._attr_name = f"{coordinator.mmsi_names.get(mmsi, mmsi)} {info['name']}"
+        self._attr_name = info["name"]
         self._attr_icon = info["icon"]
+        self._attr_device_class = info.get("device_class")
         self._attr_native_unit_of_measurement = info["unit"]
 
     @property
@@ -63,5 +75,8 @@ class AISStreamShipSensor(SensorEntity):
         ship = self.coordinator.ships_received.get(self.mmsi)
         if not ship:
             return None
-        return ship.get(self.sensor_key)
+        value = ship.get(self.sensor_key)
+        if self.sensor_key == "timestamp":
+            return parse_time_utc(value)
+        return value
 

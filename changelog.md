@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.0
+- Letzte bekannte Position und Schiffswerte bleiben nach einem Neustart von Home Assistant erhalten
+- "Last AIS Timestamp" ist jetzt ein Zeitsensor, die Oberfläche zeigt das Alter der letzten Meldung an (z. B. "vor 3 Minuten")
+- **Neue Entitäts-IDs:** Schiffswerte heißen `sensor.<schiff>_speed_over_ground` usw. statt `device_tracker.<schiff>_<schiff>_speed_over_ground`. Die alten Entitäten werden beim Update entfernt.
+- Geschwindigkeit und Kurs sind unbekannt statt 102,3 kn bzw. 360°, wenn das Schiff keine Werte sendet
+
 ## 2.3.0
 - Datenquelle wählbar: Open Waters oder aisstream.io. aisstream.io stellt den Dienst am 31.12.2026 ein.
 - Bestehende Einrichtungen bleiben bei aisstream.io, bis in den Optionen Quelle und API-Key geändert werden

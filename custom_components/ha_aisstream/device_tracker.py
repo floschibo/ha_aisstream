@@ -3,7 +3,6 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN, EVENT_SHIP_UPDATE
-from .sensor_ship import AISStreamShipSensor, SENSOR_TYPES
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -31,10 +30,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
         tracker = AISStreamShipTracker(coordinator, mmsi)
         entities[mmsi] = tracker
         all_entities.append(tracker)
-
-        # Sensors für jedes Schiff
-        for sensor_key in SENSOR_TYPES:
-            all_entities.append(AISStreamShipSensor(coordinator, mmsi, sensor_key))
 
     async_add_entities(all_entities)
 
@@ -66,8 +61,10 @@ class AISStreamShipTracker(TrackerEntity):
         # WICHTIG: Entity-ID festlegen → verhindert doppelte Slugs
         self.entity_id = f"device_tracker.{self.slug}"
 
-        self._lat = None
-        self._lon = None
+        # Nach einem Neustart gilt die letzte bekannte Position
+        ship = coordinator.ships_received.get(mmsi, {})
+        self._lat = ship.get("lat")
+        self._lon = ship.get("lon")
 
     @property
     def latitude(self):

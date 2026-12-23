@@ -1,5 +1,6 @@
 from homeassistant.components.sensor import SensorEntity
 from .const import DOMAIN
+from .sensor_ship import AISStreamShipSensor, SENSOR_TYPES
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -13,6 +14,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     if coordinator.debug:
         sensors.append(AISStreamDebugSensor(coordinator))
+
+    for mmsi in coordinator.mmsi_filter:
+        for sensor_key in SENSOR_TYPES:
+            sensors.append(AISStreamShipSensor(coordinator, mmsi, sensor_key))
 
     async_add_entities(sensors)
 

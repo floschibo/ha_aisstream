@@ -55,7 +55,7 @@ class AISStreamShipSensor(SensorEntity):
             "manufacturer": "AISStream",
             "name": self.coordinator.mmsi_names.get(self.mmsi, self.mmsi),
             "model": "Ship",
-            "via_device": (DOMAIN, "aisstream_hub"),
+            "via_device_id": self.coordinator.hub_device_id,
         }
 
     @property

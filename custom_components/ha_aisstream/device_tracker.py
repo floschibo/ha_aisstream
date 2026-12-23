@@ -1,4 +1,4 @@
-from homeassistant.components.device_tracker.config_entry import TrackerEntity
+from homeassistant.components.device_tracker import TrackerEntity
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 
@@ -25,7 +25,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             manufacturer="AISStream",
             name=coordinator.mmsi_names.get(mmsi, mmsi),
             model="Ship",
-            via_device=(DOMAIN, "aisstream_hub"),
+            via_device_id=coordinator.hub_device_id,
         )
 
         tracker = AISStreamShipTracker(coordinator, mmsi)
@@ -84,7 +84,7 @@ class AISStreamShipTracker(TrackerEntity):
             "manufacturer": "AISStream",
             "name": self._attr_name,
             "model": "Ship",
-            "via_device": (DOMAIN, "aisstream_hub"),
+            "via_device_id": self.coordinator.hub_device_id,
         }
 
     def update_from_message(self, ship):

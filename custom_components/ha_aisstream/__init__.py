@@ -22,13 +22,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # EINZIGES, STABILES Gerät registrieren
     device_registry = dr.async_get(hass)
-    device_registry.async_get_or_create(
+    hub_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, "aisstream_hub")},  # <- WICHTIG: bleibt immer gleich
         manufacturer="AISStream",
         name="AISStream Hub",
         model="AISStream WebSocket Client",
     )
+    coordinator.hub_device_id = hub_device.id
 
     await coordinator.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

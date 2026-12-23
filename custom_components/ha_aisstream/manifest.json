@@ -1,10 +1,10 @@
 {
   "domain": "ha_aisstream",
   "name": "AISStream",
-  "version": "2.2.0",
-  "documentation": "https://example.com",
+  "version": "2.2.1",
+  "documentation": "https://github.com/floschibo/ha_aisstream",
   "requirements": ["websockets>=10.4"],
-  "codeowners": ["@florian"],
+  "codeowners": ["@floschibo"],
   "config_flow": true,
   "iot_class": "cloud_push",
   "integration_type": "hub",

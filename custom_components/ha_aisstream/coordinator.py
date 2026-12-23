@@ -32,6 +32,9 @@ class AISStreamCoordinator:
             for mmsi, name in self.mmsi_names.items()
         }
 
+        # Wird in async_setup_entry gesetzt, sobald das Hub-Gerät registriert ist
+        self.hub_device_id = None
+
         self.connected = False
         self.error_count = 0
         self.ships_received = {}

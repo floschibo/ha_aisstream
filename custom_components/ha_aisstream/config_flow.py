@@ -7,6 +7,10 @@ from .const import (
     CONF_BOUNDING_BOX,
     CONF_MMSI_LIST,
     CONF_DEBUG,
+    CONF_SOURCE,
+    SOURCE_AISSTREAM,
+    SOURCE_NAMES,
+    SOURCE_OPEN_WATERS,
 )
 
 
@@ -25,6 +29,9 @@ class AISStreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
+                vol.Required(CONF_SOURCE, default=SOURCE_OPEN_WATERS): vol.In(
+                    SOURCE_NAMES
+                ),
                 vol.Required(CONF_API_KEY): str,
                 vol.Required(CONF_BOUNDING_BOX): str,
                 vol.Required(CONF_MMSI_LIST): str,
@@ -54,6 +61,9 @@ class AISStreamOptionsFlowHandler(config_entries.OptionsFlowWithReload):
 
         schema = vol.Schema(
             {
+                vol.Required(
+                    CONF_SOURCE, default=current.get(CONF_SOURCE, SOURCE_AISSTREAM)
+                ): vol.In(SOURCE_NAMES),
                 vol.Optional(CONF_API_KEY, default=current.get(CONF_API_KEY)): str,
                 vol.Optional(CONF_BOUNDING_BOX, default=current.get(CONF_BOUNDING_BOX)): str,
                 vol.Optional(CONF_MMSI_LIST, default=current.get(CONF_MMSI_LIST)): str,

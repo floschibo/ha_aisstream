@@ -6,7 +6,10 @@ from .const import (
     CONF_BOUNDING_BOX,
     CONF_MMSI_LIST,
     CONF_DEBUG,
+    CONF_SOURCE,
     EVENT_SHIP_UPDATE,
+    SOURCE_AISSTREAM,
+    SOURCE_URLS,
 )
 from .utils import parse_mmsi, parse_mmsi_with_names, slugify
 from .websocket_client import AISStreamWebSocketClient
@@ -23,6 +26,8 @@ class AISStreamCoordinator:
 
         # Werte aus dem Optionen-Dialog haben Vorrang vor der Ersteinrichtung
         config = {**entry.data, **entry.options}
+        # Einträge von vor 2.3.0 haben keine Quelle und nutzen aisstream.io
+        self.url = SOURCE_URLS[config.get(CONF_SOURCE, SOURCE_AISSTREAM)]
         self.api_key = config.get(CONF_API_KEY)
         self.bounding_box_raw = config.get(CONF_BOUNDING_BOX)
         self.mmsi_raw = config.get(CONF_MMSI_LIST)

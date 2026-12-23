@@ -8,9 +8,9 @@ from homeassistant.util.ssl import client_context
 
 _LOGGER = logging.getLogger(__name__)
 
-URL = "wss://stream.aisstream.io/v0/stream"
 MIN_BACKOFF = 1
-MAX_BACKOFF = 30
+# Open Waters sperrt Clients, die zu oft neu verbinden
+MAX_BACKOFF = 300
 
 
 class AISStreamWebSocketClient:
@@ -39,7 +39,7 @@ class AISStreamWebSocketClient:
             try:
                 _LOGGER.info("AISStream: Connecting WebSocket...")
 
-                async with connect(URL, ssl=client_context()) as ws:
+                async with connect(self.coordinator.url, ssl=client_context()) as ws:
                     await ws.send(json.dumps(self._build_subscription()))
                     self.coordinator.connected = True
                     _LOGGER.info("AISStream: Connected, subscription sent")
@@ -73,6 +73,10 @@ class AISStreamWebSocketClient:
 
         if "error" in data:
             _LOGGER.error("AISStream: Server reported an error: %s", data["error"])
+            return False
+
+        # Open Waters bestätigt das Abonnement mit einer eigenen Nachricht ohne AIS-Daten
+        if data.get("MessageType") == "SubscriptionConfirmation":
             return False
 
         self.coordinator.handle_message(data)
